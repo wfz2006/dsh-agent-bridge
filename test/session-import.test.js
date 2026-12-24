@@ -96,7 +96,8 @@ test('project body search locates the original turn and carries reviewed excerpt
   const contextUser = events.find(event => event.type === 'user/message' && event.data.source.kind === 'agent-bridge-context')
   assert.equal(historyUser.data.content[0].text, 'Continue')
   assert.equal(contextUser.data.content[0].text, reviewed.firstMessage)
-  assert.equal(contextUser.surfaceOp.op, 'replace')
+  assert.equal(contextUser.surfaceOp, 'append')
+  assert.ok(contextUser.seq < historyUser.seq)
 })
 
 test('a reviewed conversation imports only that session, preserving repeated messages, with a retry-safe receipt', async t => {
@@ -398,7 +399,7 @@ function importServices(state) {
   }
 }
 
-test('reviewed archives seed native thinking and tools between the corresponding replies without admitting them to model history', async t => {
+test('reviewed archives seed native thinking and tools in their source turn with paired model history', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-bridge-native-process-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const config = { home: root, configFile: join(root, 'agent-bridge.json') }
@@ -444,6 +445,7 @@ test('reviewed archives seed native thinking and tools between the corresponding
   const results = state.events.filter(event => event.type === 'tool/result')
   assert.deepEqual(results.map(event => event.data.message.content[0].text), [
     'Result logged before its call', 'Result from alpha', 'Result logged during B',
+    'Source tool call "read-delta" (missing) was interrupted before a result was recorded; its outcome is unknown.',
   ])
   for (const event of results) {
     const start = dispatched.get(event.data.message.toolCallId)
@@ -467,8 +469,22 @@ test('reviewed archives seed native thinking and tools between the corresponding
       modelSurface.splice(start, end - start + 1, event)
     }
   }
-  assert.deepEqual(modelSurface.flatMap(event => (event.data.message ?? event.data).content),
-    ['A', 'Checking A', markdown, 'B', 'Answer B'].map(text => ({ type: 'text', text })))
+  // Tool calls and their results stay paired on the model surface so resumed
+  // requests never send dangling tool_calls to the provider.
+  const surfaceCalls = []
+  for (const event of modelSurface) {
+    for (const block of (event.data.message ?? event.data).content ?? []) {
+      if (block.type === 'tool-call') surfaceCalls.push({ role: 'call', id: block.id, name: block.name })
+    }
+    if (event.type === 'tool/result') {
+      surfaceCalls.push({ role: 'result', id: event.data.message.toolCallId })
+    }
+  }
+  assert.deepEqual(surfaceCalls.map(item => item.role), ['call', 'call', 'call', 'call', 'result', 'result', 'result', 'result'])
+  const surfaceTexts = modelSurface.filter(event => event.type === 'assistant/message' || event.type === 'user/message')
+    .flatMap(event => (event.data.message ?? event.data).content)
+    .filter(block => block.type === 'text').map(block => block.text)
+  assert.deepEqual(surfaceTexts, ['A', 'Checking A', markdown, 'B', 'Answer B'])
 })
 
 test('native user attachments are rendered from reviewed bytes and the resumed model receives only the question', async t => {
@@ -503,9 +519,8 @@ test('native user attachments are rendered from reviewed bytes and the resumed m
   assert.deepEqual(user[0].data.content.filter(block => block.attachment)
     .map(block => [block.type, block.attachment.name]), [['image', '图 #1 (50%).png'], ['file', '文档 #2 %.txt']])
   assert.ok(user[0].data.content.some(block => block.text?.includes('旧草稿.txt')))
-  assert.equal(user[1].surfaceOp.startSeq, user[0].seq)
-  assert.equal(user[1].surfaceOp.endSeq, user[0].seq)
-  assert.deepEqual(user[1].data.content, [{ type: 'text', text: 'Review the attachments.' }])
+  assert.equal(user[0].surfaceOp, 'append')
+  assert.equal(user[0].data.source.kind, 'user')
 })
 
 const trace = [

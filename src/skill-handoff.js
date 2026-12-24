@@ -138,7 +138,10 @@ export class SkillActivationStore {
       }
     }
     const legacy = await this.#readLegacyState()
-    if (!legacy) return emptyState()
+    if (!legacy) {
+      if (!databaseExists) return emptyState()
+      return this.#withDatabase(true, () => emptyState(), undefined)
+    }
     return this.#withDatabase(true, db => this.#loadState(db), legacy)
   }
 

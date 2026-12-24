@@ -152,9 +152,11 @@ export function apply(ctx) {
   function register(path, method, action) {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact', path: prefix + path,
-      async handler(req, res) {
-        if (!isLoopback(req.socket.remoteAddress)
-          || ctx.connection.admit?.(req)?.peer?.principal?.kind !== 'owner') {
+      async handler(req, res, routePeer) {
+        // WebServer in current DSH authenticates before dispatch and passes the Peer;
+        // older hosts leave route auth to the plugin.
+        const admitted = routePeer !== undefined ? routePeer : ctx.connection.admit?.(req)?.peer
+        if (!isLoopback(req.socket.remoteAddress) || admitted?.principal?.kind !== 'owner') {
           json(res, 403, { error: '请使用本机 DSH 所有者身份打开 Agent 接续。' })
           return
         }

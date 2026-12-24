@@ -249,6 +249,16 @@ window.__ModuleLoader__.load({
       const recentImports = new Map();
       const incompleteDrafts = new Map();
       let importing = false;
+      let desktopFiles;
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['remote.desktopFiles'], (scope) => {
+          const service = scope.remote.desktopFiles;
+          desktopFiles = service;
+          scope.effect(() => () => {
+            if (desktopFiles === service) desktopFiles = undefined;
+          });
+        });
+      }
 
       async function exportRequest(request, signal) {
         if (request.path !== undefined && !validPath(request.path)) throw new Error('工作目录格式无效。');
@@ -1086,22 +1096,6 @@ window.__ModuleLoader__.load({
                 return;
               }
               try {
-                const session = ctx.remote.session;
-                if (typeof session.openWorkspacePath !== 'function') {
-                  reply({ ok: false, error: '当前 DSH 不支持打开本机文件，可复制路径。' });
-                  return;
-                }
-                if (typeof session.canOpenWorkspacePath === 'function') {
-                  const availability = await session.canOpenWorkspacePath();
-                  if (!availability?.ok) {
-                    reply({ ok: false, error: '无法确认本机文件打开能力，可复制路径。' });
-                    return;
-                  }
-                  if (availability.value !== true) {
-                    reply({ ok: false, error: '当前 DSH 不支持打开本机文件，可复制路径。' });
-                    return;
-                  }
-                }
                 const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(20_000)]);
                 const resolve = async () => {
                   const response = await fetch(new URL('api', url), {
@@ -1113,7 +1107,59 @@ window.__ModuleLoader__.load({
                   if (!response.ok || !validPath(target.path)) throw new Error(target.error || '无法核对文件路径。');
                   return target;
                 };
+                const session = ctx.remote.session;
+                const useDesktop = Boolean(desktopFiles && typeof desktopFiles.open === 'function');
+                if (!useDesktop && typeof session?.openWorkspacePath !== 'function') {
+                  reply({ ok: false, error: '当前 DSH 不支持打开本机文件，可复制路径。' });
+                  return;
+                }
+                if (useDesktop && typeof desktopFiles.canOpen === 'function') {
+                  let allowed = true;
+                  try {
+                    const capability = await desktopFiles.canOpen();
+                    allowed = typeof capability === 'boolean'
+                      ? capability : capability?.ok !== false && capability?.value !== false;
+                  } catch {
+                    reply({ ok: false, error: '无法确认本机文件打开能力，可复制路径。' });
+                    return;
+                  }
+                  if (!allowed) {
+                    reply({ ok: false, error: '当前 DSH 不支持打开本机文件，可复制路径。' });
+                    return;
+                  }
+                } else if (!useDesktop && typeof session.canOpenWorkspacePath === 'function') {
+                  const availability = await session.canOpenWorkspacePath();
+                  if (!availability?.ok) {
+                    reply({ ok: false, error: '无法确认本机文件打开能力，可复制路径。' });
+                    return;
+                  }
+                  if (availability.value !== true) {
+                    reply({ ok: false, error: '当前 DSH 不支持打开本机文件，可复制路径。' });
+                    return;
+                  }
+                }
                 const target = await resolve();
+                if (useDesktop) {
+                  const openDesktop = async (request) => {
+                    try {
+                      const result = await desktopFiles.open(request, signal);
+                      if (result?.ok === false) return false;
+                      return result?.opened !== false && result?.value?.opened !== false;
+                    } catch {
+                      return false;
+                    }
+                  };
+                  if (await openDesktop({ path: target.path, ...(target.revealOnly ? { action: 'reveal' } : {}) })) {
+                    reply({ ok: true, revealed: target.revealOnly === true });
+                    return;
+                  }
+                  const revealed = !target.revealOnly
+                    && await openDesktop({ path: (await resolve()).path, action: 'reveal' });
+                  reply(revealed
+                    ? { ok: true, revealed: true }
+                    : { ok: false, error: 'DSH 未能打开这个文件，可复制路径后在资源管理器中查看。' });
+                  return;
+                }
                 const opened = await session.openWorkspacePath({ path: target.path,
                   ...(target.revealOnly ? { action: 'reveal' } : {}),
                 }, signal);

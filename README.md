@@ -6,7 +6,7 @@
 
 把本机其他 Agent 的对话、项目记忆和 Skills 带进 DeepSeek Harness，在熟悉的工作目录继续。
 
-[下载 v0.11.0 Desktop 插件](https://github.com/wfz2006/dsh-agent-bridge/releases/download/v0.11.0/dsh-agent-bridge.tgz) · [独立 Skill](#dsh-原生-skill) · [使用指南](#使用) · [图文介绍](https://wfz2006.github.io/dsh-agent-bridge/)
+[下载 v0.11.1 Desktop 插件](https://github.com/wfz2006/dsh-agent-bridge/releases/download/v0.11.1/dsh-agent-bridge.tgz) · [独立 Skill](#dsh-原生-skill) · [使用指南](#使用) · [图文介绍](https://wfz2006.github.io/dsh-agent-bridge/)
 
 <img src="docs/screenshots/v0.10.0/workspace.png" width="900" alt="Agent Bridge v0.10.0 项目工作台">
 
@@ -24,14 +24,14 @@
 
 ## 安装
 
-### 安装 v0.11.0
+### 安装 v0.11.1
 
-在 **DSH Desktop** 的 **插件 → 安装插件** 中选择 `dsh-agent-bridge.tgz`。完全退出并重新打开 DSH，在侧栏选择 **Agent 工作接续**。 [下载 v0.11.0 插件](https://github.com/wfz2006/dsh-agent-bridge/releases/download/v0.11.0/dsh-agent-bridge.tgz)
+在 **DSH Desktop** 的 **插件 → 安装插件** 中选择 `dsh-agent-bridge.tgz`。完全退出并重新打开 DSH，在侧栏选择 **Agent 工作接续**。 [下载 v0.11.1 插件](https://github.com/wfz2006/dsh-agent-bridge/releases/download/v0.11.1/dsh-agent-bridge.tgz)
 
 **DSH Web**。在已安装 DSH CLI 的环境运行以下命令。
 
 ```sh
-dsh plugin --profile web add @wwwfz/dsh-agent-bridge@0.11.0
+dsh plugin --profile web add @wwwfz/dsh-agent-bridge@0.11.1
 dsh web
 ```
 
@@ -61,7 +61,7 @@ Agent Bridge Skill 可在 DSH 会话内按项目和来源查找旧对话，选�
 
 独立 Skill 的 `handoff --format share` 和 `history --format share` 默认脱敏正文和随文导出的工具结果。需要逐项决定保留哪些内容时，可在插件侧栏打开「审阅分享版」。Skill 和插件可同时使用。 [Skill 完整用法](skills/agent-bridge/references/commands.md)
 
-将独立 Skill 0.3.1 的 ZIP 解压到项目的 `.dsh/skills/agent-bridge/`，或 DSH 用户目录的 `skills/agent-bridge/`，确保 `SKILL.md` 和 `scripts/` 位于同一级。打开该项目的 DSH 会话，选择 **agent-bridge**，例如「看看这个项目在 Codex 里上次做到哪里，生成接续草稿」。 [下载独立 Skill](https://github.com/wfz2006/dsh-agent-bridge/releases/download/v0.11.0/agent-bridge-skill-0.3.1.zip)
+将独立 Skill 0.3.1 的 ZIP 解压到项目的 `.dsh/skills/agent-bridge/`，或 DSH 用户目录的 `skills/agent-bridge/`，确保 `SKILL.md` 和 `scripts/` 位于同一级。打开该项目的 DSH 会话，选择 **agent-bridge**，例如「看看这个项目在 Codex 里上次做到哪里，生成接续草稿」。 [下载独立 Skill](https://github.com/wfz2006/dsh-agent-bridge/releases/download/v0.11.1/agent-bridge-skill-0.3.1.zip)
 
 维护者可以在仓库用 `npm run build:skill -- .local/skill-release` 生成 `.local/skill-release/agent-bridge/`。打包市场 ZIP 时，把生成目录的 `SKILL.md`、`scripts/`、`references/` 和第三方声明放在 ZIP 根目录。
 

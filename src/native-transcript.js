@@ -113,13 +113,14 @@ export async function nativeTranscriptEvents(record, attachments, now = Date.now
       }
       const hasContext = item.contextText !== undefined
       if (hasContext) contextMessages++
-      const userSeq = append('user/message', message('user', content, { kind: 'user' }), hasContext)
-      if (hasContext && (item.text !== item.contextText || files.length)) {
+      if (hasContext && item.text !== item.contextText) {
+        // Surface the continuation background as its own context injection rather
+        // than replacing the user's native bubble (which also holds attachments).
         add('user/message', message('user', [textBlock(item.contextText)], { kind: 'agent-bridge-context' }), {
-          surfaceOp: { op: 'replace', startSeq: userSeq, endSeq: userSeq },
-          sourceEventSeqs: [userSeq],
+          surfaceOp: 'append',
         })
       }
+      add('user/message', message('user', content, { kind: 'user' }), { surfaceOp: 'append' })
       leaveInHistory()
     }
     const flush = async (reply, followingSeq) => {
@@ -134,16 +135,13 @@ export async function nativeTranscriptEvents(record, attachments, now = Date.now
       if (reply?.kind === 'message') nativeMessages++
       if (keepReply) contextMessages++
       if (needsPrefix) {
-        // The host settles Chat and Trajectory from the last assistant message
-        // of the step. Keep the reviewed prefix on the model surface and the
-        // final, full settlement in the timeline.
         append('assistant/message', {
           turn, step, stream: [], message: message('assistant', [textBlock(reply.contextText)], modelSource),
         }, true)
       }
-      append('assistant/message', {
+      add('assistant/message', {
         turn, step, stream: [], message: message('assistant', content, modelSource),
-      }, keepReply && !needsPrefix)
+      }, { surfaceOp: 'append' })
 
       const settled = []
       for (const { entry, block } of calls) {
@@ -153,9 +151,24 @@ export async function nativeTranscriptEvents(record, attachments, now = Date.now
         })
         const output = results.get(entry.callKey)
         if (output?.length) settled.push({ block, output, files: resultAttachments.get(entry.callKey) ?? [], callSeq })
+        else settled.push({ block, missing: true, callSeq })
       }
-      settled.sort((a, b) => a.output[0].seq - b.output[0].seq)
-      for (const { block, output, files, callSeq } of settled) {
+      settled.sort((a, b) => (a.missing ? Number.MAX_SAFE_INTEGER : a.output[0].seq) - (b.missing ? Number.MAX_SAFE_INTEGER : b.output[0].seq))
+      for (const { block, output, files = [], callSeq, missing } of settled) {
+        if (missing) {
+          // DSH session format requires every advertised tool call to settle before
+          // step/end. Record an explicit interruption outcome, never a fake success.
+          at(undefined)
+          add('tool/result', {
+            turn, step,
+            message: {
+              ...message('tool', [textBlock(`Source tool call "${block.name}" (${block.id}) was interrupted before a result was recorded; its outcome is unknown.`)], { kind: 'tool', callId: block.id }),
+              toolCallId: block.id, isError: true,
+            },
+            error: { name: 'ToolOutcomeUnknownError', code: 'TOOL_OUTCOME_UNKNOWN' },
+          }, { surfaceOp: 'append', sourceEventSeqs: [callSeq] })
+          continue
+        }
         const last = output.at(-1)
         // A late result annotates the original call. Its source timestamp
         // remains in the archive and must not move subsequent replies forward.
@@ -165,13 +178,13 @@ export async function nativeTranscriptEvents(record, attachments, now = Date.now
           ? [textBlock('\n\n---\n\n'), textBlock(item.text ?? '')]
           : [textBlock(item.text ?? '')])
         for (const item of files) outputBlocks.push(await attachmentBlock(record, item, attachments))
-        append('tool/result', {
+        add('tool/result', {
           turn, step,
           message: {
             ...message('tool', outputBlocks, { kind: 'tool', callId: block.id }),
             toolCallId: block.id, isError,
           },
-        }, false, [callSeq])
+        }, { surfaceOp: 'append', sourceEventSeqs: [callSeq] })
       }
       leaveInHistory()
       closeStep()
